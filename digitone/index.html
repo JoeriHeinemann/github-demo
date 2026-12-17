@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Digitone controller</title>
+<meta name="claude:search" content="A touch MIDI controller for the Elektron Digitone synthesizer, made for phones. Pick a track and move big faders for the FM synth, filter, amp, LFO and effects pages, each sending the matching MIDI CC. It also has two phone-side LFOs that modulate any parameter, an XY pad and a small keyboard. Dark hardware-style panel, like a groovebox editor or MIDI remote.">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#141519;--panel:#1d1f25;--line:#2c2f38;--ink:#eef0f4;--dim:#9aa0ad;--acc:#ff6a2b;--t1:#ff6a2b;--t2:#38c6ff;--t3:#b8e04a;--t4:#ff4fa0;--fx:#c9a7ff}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;overflow-x:clip;user-select:none;-webkit-user-select:none;padding-bottom:env(safe-area-inset-bottom)}
+button,select,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 12px 0;border-bottom:1px solid var(--line)}
+.top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+h1{font-size:20px;font-weight:800;margin:0;flex:1;letter-spacing:-.01em}
+#st{font-size:13px;color:var(--dim);display:flex;align-items:center;gap:6px}
+#st i{width:9px;height:9px;border-radius:50%;background:#555;display:inline-block}
+#st.ok i{background:#3ddc84}#st.err i{background:#ff4d4d}
+select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:40px;font-size:16px;max-width:100%}
+.tracks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:10px 0}
+.tracks button{min-height:46px;border-radius:10px;border:2px solid var(--line);background:var(--panel);font-weight:800;font-size:17px}
+.tracks button[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#111}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px;scrollbar-width:none}
+.tabs button{flex:none;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:none;font-weight:700;font-size:14px;color:var(--dim)}
+.tabs button[aria-pressed=true]{background:var(--ink);color:#111;border-color:var(--ink)}
+</style>
+<header>
+  <div class="top">
+    <h1>Digitone</h1>
+    <span id="st"><i></i><span id="stt">MIDI starten…</span></span>
+  </div>
+  <div class="top" style="margin-top:8px">
+    <select id="out" aria-label="MIDI-uitgang" style="flex:1"><option value="">Geen MIDI-uitgang</option></select>
+    <button id="cfgb" class="tabs" style="all:unset;cursor:pointer;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:14px;min-height:24px">Kanalen</button>
+  </div>
+  <div class="tracks" id="tracks"></div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+
+<style>
+main{padding:12px;max-width:900px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(min-width:640px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.f{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 10px 12px;touch-action:none;position:relative;cursor:ew-resize}
+.f b{display:flex;justify-content:space-between;gap:6px;font-size:13px;font-weight:700;color:var(--dim)}
+.f b em{font-style:normal;color:var(--ink);font-size:15px;font-variant-numeric:tabular-nums}
+.f .bar{height:30px;margin-top:8px;border-radius:7px;background:#0e0f12;overflow:hidden;position:relative}
+.f .bar span{position:absolute;inset:0 auto 0 0;background:var(--c);opacity:.9}
+.f .cc{font-size:11px;color:#6c7280;margin-top:5px}
+.f.mod{outline:2px dashed var(--c);outline-offset:-4px}
+.f.act{border-color:var(--c)}
+.sec{font-size:13px;font-weight:700;color:var(--dim);margin:18px 2px 8px}
+.sec:first-child{margin-top:4px}
+.note{font-size:13px;color:var(--dim);margin:14px 2px;line-height:1.5}
+</style>
+<main id="main"></main>
+
+<style>
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.row label{font-size:13px;color:var(--dim);display:flex;flex-direction:column;gap:4px;flex:1 1 130px}
+.tog{min-height:44px;padding:0 18px;border-radius:10px;border:2px solid var(--line);background:none;font-weight:800}
+.tog[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#111}
+#xy{width:100%;aspect-ratio:1/1;max-height:60vh;background:#0e0f12;border-radius:12px;position:relative;touch-action:none;border:1px solid var(--line);
+background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:25% 25%}
+#dot{position:absolute;width:44px;height:44px;margin:-22px;border-radius:50%;background:var(--c);box-shadow:0 0 24px var(--c);pointer-events:none}
+.keys{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;position:relative;height:150px}
+.keys button{border-radius:0 0 8px 8px;border:0;background:#e9e9ee;touch-action:none}
+.keys button.on{background:var(--c)}
+.blk{position:absolute;top:0;height:90px;display:grid;grid-template-columns:repeat(14,minmax(0,1fr));inset-inline:0;pointer-events:none}
+.blk button{pointer-events:auto;background:#111;border-radius:0 0 6px 6px;border:0;grid-column:span 1;touch-action:none}
+.blk button.on{background:var(--c)}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(420px,92vw)}
+dialog::backdrop{background:#000a}
+input[type=number]{background:#0e0f12;border:1px solid var(--line);border-radius:8px;padding:8px;width:100%;font-size:16px}
+</style>
+<dialog id="cfg">
+  <h2 style="margin:0 0 6px;font-size:18px">MIDI-kanalen</h2>
+  <p class="note" style="margin:0 0 8px">Zet ze gelijk aan SETTINGS &gt; MIDI CONFIG &gt; CHANNELS op de Digitone.</p>
+  <div class="row" id="chs"></div>
+  <div class="row"><button class="tog" id="cfgok" style="--c:var(--acc)" aria-pressed="true">Klaar</button></div>
+</dialog>
+
+<script>
+{
+/* ---------- CC map: Digitone (MKI), from Elektron manual appendix via midi.guide ---------- */
+const ALG=['1','2','3','4','5','6','7','8'];
+const WAVE=['TRI','SIN','SQR','SAW','EXP','RMP','RND'];
+const TMODE=['FRE','TRG','HLD','ONE','HLF'];
+const MULT=['x1','x2','x4','x8','x16','x32','x64','x128','x256','x512','x1k','x2k'];
+const P=(n,cc,o={})=>({n,cc,...o});
+const PAGES={
+ SYN1:[['FM',[P('Algoritme',90,{e:ALG}),P('Ratio C',91),P('Ratio A',92),P('Ratio B',16),P('Harmonics',17,{bi:1}),P('Detune',18),P('Feedback',19),P('Mix',20,{bi:1})]]],
+ SYN2:[['Operator A',[P('Attack',75),P('Decay',76),P('End',77),P('Level',78),P('Delay',83),P('Trig',84),P('Env reset',85)]],
+       ['Operator B',[P('Attack',79),P('Decay',80),P('End',81),P('Level',82),P('Delay',86),P('Trig',87),P('Env reset',88),P('Phase reset',89)]]],
+ FILTER:[['Filter',[P('Frequency',23),P('Resonance',24),P('Type',74),P('Env depth',25,{bi:1}),P('Env delay',43),P('Base',26),P('Width',27)]],
+       ['Filter-envelope',[P('Attack',70),P('Decay',71),P('Sustain',72),P('Release',73)]]],
+ AMP:[['Envelope',[P('Attack',104),P('Decay',105),P('Sustain',106),P('Release',107),P('Env reset',102)]],
+      ['Uitgang',[P('Drive',9),P('Pan',10,{bi:1}),P('Volume',7),P('Track level',95)]],
+      ['Sends',[P('Chorus',12),P('Delay',13),P('Reverb',14)]]],
+ LFO1:[['LFO 1',[P('Speed',28,{bi:1}),P('Multiplier',108,{e:MULT}),P('Fade',109,{bi:1}),P('Destination',110),P('Waveform',111,{e:WAVE}),P('Start phase',112),P('Trig mode',113,{e:TMODE}),P('Depth',29,{bi:1})]]],
+ LFO2:[['LFO 2',[P('Speed',30,{bi:1}),P('Multiplier',114,{e:MULT}),P('Fade',115,{bi:1}),P('Destination',116),P('Waveform',117,{e:WAVE}),P('Start phase',118),P('Trig mode',119,{e:TMODE}),P('Depth',31,{bi:1})]]],
+ FX:[['Chorus',[P('Depth',3),P('Speed',9),P('High-pass',70),P('Width',71),P('Delay send',12),P('Reverb send',13),P('Mix',14)]],
+     ['Delay',[P('Time',15),P('Pingpong',16),P('Stereo width',17,{bi:1}),P('Feedback',18),P('High-pass',72),P('Low-pass',73),P('Reverb send',19),P('Mix',20)]],
+     ['Reverb',[P('Predelay',21),P('Decay',74),P('Shelf freq',75),P('Shelf gain',22),P('High-pass',76),P('Low-pass',77),P('Mix',23)]],
+     ['Master',[P('Overdrive',29)]]]
+};
+const TABS=['SYN1','SYN2','FILTER','AMP','LFO1','LFO2','FX','PHONE LFO','XY','KEYS'];
+const TRK=[['T1','--t1'],['T2','--t2'],['T3','--t3'],['T4','--t4'],['FX','--fx']];
+
+/* ---------- state ---------- */
+const KEY='dtctl1';
+let S={trk:0,tab:'SYN1',ch:[1,2,3,4,9],out:'',v:{},lfo:[{on:0,t:null,w:0,r:1,d:40,sync:0,div:4},{on:0,t:null,w:1,r:.25,d:30,sync:0,div:2}],xy:{x:null,y:null},bpm:120,oct:4};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s)S={...S,...s,lfo:s.lfo||S.lfo,xy:s.xy||S.xy};}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const $=id=>document.getElementById(id);
+const isFx=t=>t===4;
+const vk=(t,cc)=>t+':'+cc;
+const getV=(t,p)=>{const k=vk(t,p.cc);return k in S.v?S.v[k]:(p.bi?64:0)};
+
+/* ---------- MIDI ---------- */
+let midi=null,out=null;
+const st=(c,t)=>{$('st').className=c;$('stt').textContent=t};
+function fillOuts(){
+  const sel=$('out');sel.innerHTML='<option value="">Geen MIDI-uitgang</option>';
+  if(!midi)return;
+  for(const o of midi.outputs.values()){const op=document.createElement('option');op.value=o.id;op.textContent=o.name;sel.appendChild(op)}
+  const ids=[...midi.outputs.values()].map(o=>o.id);
+  let pick=ids.includes(S.out)?S.out:([...midi.outputs.values()].find(o=>/digitone|elektron/i.test(o.name))||{}).id||ids[0]||'';
+  sel.value=pick;setOut(pick);
+}
+function setOut(id){S.out=id;out=midi&&id?midi.outputs.get(id):null;save();
+  out?st('ok',out.name):st(midi?'':'err',midi?'Sluit de Digitone aan (USB-OTG)':'Geen Web MIDI');}
+$('out').onchange=e=>setOut(e.target.value);
+const proto=location.protocol;
+if(!window.isSecureContext)st('err','Geen https ('+proto.replace(':','')+'): Chrome blokkeert MIDI. Open via een https-adres.');
+else if(window.self!==window.top&&!navigator.requestMIDIAccess)st('err','MIDI geblokkeerd in dit venster. Open via een eigen https-adres.');
+else if(!navigator.requestMIDIAccess)st('err','Deze browser heeft geen Web MIDI. Gebruik Chrome op Android.');
+else navigator.requestMIDIAccess({sysex:false}).then(m=>{midi=m;m.onstatechange=fillOuts;fillOuts()})
+  .catch(e=>st('err',(e&&e.name==='NotAllowedError'||e&&e.name==='SecurityError')?'MIDI-toestemming geweigerd: slotje in adresbalk > Site-instellingen > MIDI toestaan':'MIDI-fout: '+(e&&e.name||e)));
+const sent={};
+function cc(t,num,val){val=Math.max(0,Math.min(127,Math.round(val)));const k=vk(t,num);if(sent[k]===val)return;sent[k]=val;
+  if(out){try{out.send([0xB0|((S.ch[t]-1)&15),num,val])}catch(e){}}}
+function note(on,n){if(!out)return;const t=S.trk>3?0:S.trk;try{out.send([(on?0x90:0x80)|((S.ch[t]-1)&15),n,on?100:0])}catch(e){}}
+
+/* ---------- header ---------- */
+$('tracks').innerHTML=TRK.map((x,i)=>`<button data-t="${i}" style="--c:var(${x[1]})">${x[0]}</button>`).join('');
+$('tracks').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.trk=+b.dataset.t;
+  if(isFx(S.trk)&&PAGES[S.tab]&&S.tab!=='FX')S.tab='FX';if(!isFx(S.trk)&&S.tab==='FX')S.tab='SYN1';save();render()};
+$('tabs').innerHTML=TABS.map(t=>`<button data-p="${t}">${t}</button>`).join('');
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.tab=b.dataset.p;
+  if(S.tab==='FX')S.trk=4;else if(isFx(S.trk)&&PAGES[S.tab])S.trk=0;save();render()};
+$('cfgb').onclick=()=>{$('chs').innerHTML=TRK.map((x,i)=>`<label style="flex:1 1 60px">${x[0]}<input type="number" min="1" max="16" id="ch${i}" value="${S.ch[i]}"></label>`).join('');$('cfg').showModal()};
+$('cfgok').onclick=()=>{TRK.forEach((x,i)=>{const v=+$('ch'+i).value;if(v>=1&&v<=16)S.ch[i]=v});save();$('cfg').close()};
+
+/* ---------- faders ---------- */
+const lbl=(p,v)=>p.e?p.e[Math.min(p.e.length-1,v)]||v:(p.bi?(v-64>0?'+':'')+(v-64):v);
+const maxV=p=>p.e?p.e.length-1:127;
+function fader(p,t){const v=getV(t,p);const m=maxV(p);
+  return `<div class="f" data-cc="${p.cc}" data-t="${t}"><b>${p.n}<em>${lbl(p,v)}</em></b><div class="bar"><span style="width:${v/m*100}%"></span></div><div class="cc">CC ${p.cc}</div></div>`}
+function allParams(t){return Object.entries(PAGES).filter(([k])=>isFx(t)?k==='FX':k!=='FX').flatMap(([k,secs])=>secs.flatMap(([s,ps])=>ps.map(p=>({...p,id:k+' · '+s+' · '+p.n}))))}
+const findP=(t,num)=>allParams(t).find(p=>p.cc===num);
+function setFader(el,p,t,v){const m=maxV(p);v=Math.max(0,Math.min(m,v));S.v[vk(t,p.cc)]=v;
+  el.querySelector('em').textContent=lbl(p,v);el.querySelector('.bar span').style.width=v/m*100+'%';
+  cc(t,p.cc,v);}
+function bindFaders(root){
+  root.querySelectorAll('.f').forEach(el=>{
+    const t=+el.dataset.t,p=findP(t,+el.dataset.cc);if(!p)return;
+    let x0,v0,last=0;
+    el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);x0=e.clientX;v0=getV(t,p);el.classList.add('act');
+      const now=Date.now();if(now-last<300){setFader(el,p,t,p.bi?64:0)}last=now};
+    el.onpointermove=e=>{if(x0==null)return;const w=el.clientWidth;const m=maxV(p);
+      const sens=e.pointerType==='mouse'?1:1.3;setFader(el,p,t,Math.round(v0+(e.clientX-x0)/w*m*sens))};
+    el.onpointerup=el.onpointercancel=()=>{x0=null;el.classList.remove('act');save()};
+  });
+}
+
+/* ---------- pages ---------- */
+function paramOptions(t,sel){return '<option value="">— kies parameter —</option>'+allParams(t).map(p=>`<option value="${p.cc}" ${sel==p.cc?'selected':''}>${p.id} (CC ${p.cc})</option>`).join('')}
+function render(){
+  const c=`var(${TRK[S.trk][1]})`;document.body.style.setProperty('--c',c);
+  document.querySelectorAll('#tracks button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.t===S.trk));
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===S.tab));
+  const m=$('main');const t=S.trk;
+  if(PAGES[S.tab]){
+    m.innerHTML=PAGES[S.tab].map(([s,ps])=>`<div class="sec">${s}${isFx(t)?' · FX-kanaal '+S.ch[4]:' · '+TRK[t][0]+' · kanaal '+S.ch[t]}</div><div class="grid">${ps.map(p=>fader(p,t)).join('')}</div>`).join('')
+     +`<p class="note">Sleep horizontaal over een fader (relatief, dus geen sprongen). Dubbeltik zet hem terug op nul/midden.${S.tab.startsWith('LFO')?' Destination is het ruwe CC-getal; kijk op het scherm van de Digitone welke bestemming het wordt.':''}</p>`;
+    bindFaders(m);markMods();
+  }else if(S.tab==='PHONE LFO')renderLfo(m);
+  else if(S.tab==='XY')renderXY(m);
+  else renderKeys(m);
+}
+function markMods(){document.querySelectorAll('.f').forEach(el=>{el.classList.toggle('mod',S.lfo.some(l=>l.on&&l.t&&l.t.t==el.dataset.t&&l.t.cc==el.dataset.cc))})}
+
+/* ---------- phone LFOs ---------- */
+const SH=['Sinus','Driehoek','Zaagtand','Blok','Random'];
+const DIVS=[['1/16',.25],['1/8',.5],['1/4',1],['1/2',2],['1 maat',4],['2 maten',8],['4 maten',16]];
+function renderLfo(m){
+  const t=isFx(S.trk)?4:S.trk;
+  m.innerHTML=S.lfo.map((l,i)=>`<div class="card" style="--c:var(${TRK[l.t?l.t.t:t][1]})">
+   <div class="row" style="margin:0;justify-content:space-between"><strong>Telefoon-LFO ${i+1}</strong><button class="tog" data-on="${i}" aria-pressed="${!!l.on}">${l.on?'Aan':'Uit'}</button></div>
+   <div class="row"><label>Doel (${TRK[t][0]})<select data-k="t" data-i="${i}">${paramOptions(t,l.t&&l.t.t===t?l.t.cc:'')}</select></label></div>
+   ${l.t&&l.t.t!==t?`<p class="note" style="margin:6px 0 0">Stuurt nu ${TRK[l.t.t][0]} · CC ${l.t.cc}</p>`:''}
+   <div class="row"><label>Vorm<select data-k="w" data-i="${i}">${SH.map((s,j)=>`<option value="${j}" ${l.w==j?'selected':''}>${s}</option>`).join('')}</select></label>
+   <label>Tempo<select data-k="sync" data-i="${i}"><option value="0" ${!l.sync?'selected':''}>Vrij (Hz)</option><option value="1" ${l.sync?'selected':''}>BPM-sync</option></select></label></div>
+   <div class="row">${l.sync?`<label>Periode<select data-k="div" data-i="${i}">${DIVS.map(([n,v])=>`<option value="${v}" ${l.div==v?'selected':''}>${n}</option>`).join('')}</select></label>`
+     :`<label>Snelheid: <span id="rv${i}">${l.r} Hz</span><input type="range" min="0.02" max="8" step="0.01" value="${l.r}" data-k="r" data-i="${i}"></label>`}
+   <label>Diepte: <span id="dv${i}">±${l.d}</span><input type="range" min="0" max="64" step="1" value="${l.d}" data-k="d" data-i="${i}"></label></div>
+   <canvas id="sc${i}" height="60" style="width:100%;height:60px;margin-top:10px;background:#0e0f12;border-radius:8px"></canvas>
+  </div>`).join('')+
+  `<div class="card"><label style="font-size:13px;color:var(--dim)">BPM (voor sync): <input type="number" id="bpm" min="30" max="300" value="${S.bpm}"></label></div>
+   <p class="note">Deze LFO's draaien op je telefoon en zwaaien rond de huidige faderwaarde van het doel. Ze sturen ±30 CC-berichten per seconde; handig voor extra modulatie bovenop de 2 LFO's van de Digitone zelf. Ze blijven doorlopen als je van pagina wisselt (gemoduleerde faders krijgen een stippelrand).</p>`;
+  m.querySelectorAll('[data-on]').forEach(b=>b.onclick=()=>{const l=S.lfo[+b.dataset.on];l.on=l.on?0:1;if(!l.on&&l.t){const p=findP(l.t.t,l.t.cc);p&&cc(l.t.t,p.cc,getV(l.t.t,p))}save();renderLfo(m)});
+  m.querySelectorAll('[data-k]').forEach(el=>el.oninput=el.onchange=e=>{const l=S.lfo[+el.dataset.i],k=el.dataset.k;
+    if(k==='t'){if(l.t){const p=findP(l.t.t,l.t.cc);p&&cc(l.t.t,p.cc,getV(l.t.t,p))}l.t=el.value?{t,cc:+el.value}:null;save();renderLfo(m);return}
+    l[k]=+el.value;if(k==='r')$('rv'+el.dataset.i).textContent=l.r+' Hz';if(k==='d')$('dv'+el.dataset.i).textContent='±'+l.d;
+    if(k==='sync'||k==='w')renderLfo(m);save()});
+  $('bpm').onchange=e=>{const v=+e.target.value;if(v>=30&&v<=300){S.bpm=v;save()}};
+}
+const rnd=[0,0];const rndPh=[0,0];
+function shape(w,ph,i){switch(w){case 0:return Math.sin(ph*2*Math.PI);case 1:return 1-4*Math.abs(((ph+.25)%1)-.5);case 2:return 2*ph-1;case 3:return ph<.5?1:-1;
+  default:{const k=Math.floor(ph*1);return rnd[i]}}}
+const phase=[0,0];const hist=[[],[]];let tPrev=performance.now(),acc=0;
+function tick(now){
+  const dt=Math.min(.1,(now-tPrev)/1000);tPrev=now;acc+=dt;
+  S.lfo.forEach((l,i)=>{const hz=l.sync?S.bpm/60/(l.div*1):l.r;const np=phase[i]+hz*dt;if(Math.floor(np)!==Math.floor(phase[i]))rnd[i]=Math.random()*2-1;phase[i]=np%1;
+    const y=shape(l.w,phase[i],i);hist[i].push(y);if(hist[i].length>120)hist[i].shift();});
+  if(acc>=1/30){acc=0;
+    S.lfo.forEach((l,i)=>{if(!l.on||!l.t)return;const p=findP(l.t.t,l.t.cc);if(!p)return;const base=getV(l.t.t,p);const m=maxV(p);
+      const val=Math.max(0,Math.min(m,base+shape(l.w,phase[i],i)*l.d*(m/127)));cc(l.t.t,p.cc,val);});
+  }
+  S.lfo.forEach((l,i)=>{const cv=$('sc'+i);if(!cv)return;const w=cv.clientWidth;if(cv.width!==w)cv.width=w;const g=cv.getContext('2d');g.clearRect(0,0,w,60);
+    g.strokeStyle=getComputedStyle(cv).getPropertyValue('--c')||'#fff';g.lineWidth=2;g.globalAlpha=l.on?1:.35;g.beginPath();
+    hist[i].forEach((y,j)=>{const x=j/119*w,yy=30-y*24;j?g.lineTo(x,yy):g.moveTo(x,yy)});g.stroke();});
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------- XY pad ---------- */
+function renderXY(m){
+  const t=isFx(S.trk)?4:S.trk;
+  m.innerHTML=`<div class="card"><div class="row" style="margin:0"><label>X-as<select id="xs">${paramOptions(t,S.xy.x&&S.xy.x.t===t?S.xy.x.cc:'')}</select></label>
+   <label>Y-as<select id="ys">${paramOptions(t,S.xy.y&&S.xy.y.t===t?S.xy.y.cc:'')}</select></label></div></div>
+   <div id="xy"><div id="dot"></div></div>
+   <p class="note">Klassieker: X = Filter frequency, Y = Resonance, of X = Ratio C, Y = Harmonics. De faders bewegen mee.</p>`;
+  const pad=$('xy'),dot=$('dot');
+  const pos=()=>{const px=S.xy.x?findP(S.xy.x.t,S.xy.x.cc):null,py=S.xy.y?findP(S.xy.y.t,S.xy.y.cc):null;
+    const fx=px?getV(S.xy.x.t,px)/maxV(px):.5,fy=py?getV(S.xy.y.t,py)/maxV(py):.5;dot.style.left=fx*100+'%';dot.style.top=(1-fy)*100+'%'};
+  $('xs').onchange=e=>{S.xy.x=e.target.value?{t,cc:+e.target.value}:null;save();pos()};
+  $('ys').onchange=e=>{S.xy.y=e.target.value?{t,cc:+e.target.value}:null;save();pos()};
+  const mv=e=>{const r=pad.getBoundingClientRect();const fx=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),fy=Math.max(0,Math.min(1,1-(e.clientY-r.top)/r.height));
+    for(const [a,f] of [[S.xy.x,fx],[S.xy.y,fy]]){if(!a)continue;const p=findP(a.t,a.cc);if(!p)continue;const v=Math.round(f*maxV(p));S.v[vk(a.t,p.cc)]=v;cc(a.t,p.cc,v)}
+    dot.style.left=fx*100+'%';dot.style.top=(1-fy)*100+'%'};
+  let down=false;
+  pad.onpointerdown=e=>{down=true;pad.setPointerCapture(e.pointerId);mv(e)};
+  pad.onpointermove=e=>{if(down)mv(e)};
+  pad.onpointerup=pad.onpointercancel=()=>{down=false;save()};
+  pos();
+}
+
+/* ---------- keys ---------- */
+function renderKeys(m){
+  const t=isFx(S.trk)?0:S.trk;
+  const W=[0,2,4,5,7,9,11],B=[[1,1],[3,3],[6,8],[8,10],[10,12]];
+  m.innerHTML=`<div class="card"><div class="row" style="margin:0;justify-content:space-between"><strong>${TRK[t][0]} · kanaal ${S.ch[t]}</strong>
+   <span><button class="tog" id="od" aria-pressed="false">Oct −</button> <span id="ov">C${S.oct}</span> <button class="tog" id="ou" aria-pressed="false">Oct +</button></span></div></div>
+   <div class="keys" id="kb">${W.map(n=>`<button data-n="${n}" aria-label="noot"></button>`).join('')}
+   <div class="blk">${B.map(([n,col])=>`<button data-n="${n}" style="grid-column:${col+1}/span 2;margin:0 18%" aria-label="noot"></button>`).join('')}</div></div>
+   <p class="note">Speel om een patch te checken terwijl je draait. Gebruikt het kanaal van de gekozen track (FX → T1).</p>`;
+  const on=new Map();
+  m.querySelectorAll('[data-n]').forEach(b=>{
+    b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);const n=(S.oct+1)*12+ +b.dataset.n;on.set(e.pointerId,n);b.classList.add('on');note(1,n)};
+    b.onpointerup=b.onpointercancel=e=>{const n=on.get(e.pointerId);if(n!=null){note(0,n);on.delete(e.pointerId)}b.classList.remove('on')};
+  });
+  $('od').onclick=()=>{S.oct=Math.max(0,S.oct-1);save();$('ov').textContent='C'+S.oct};
+  $('ou').onclick=()=>{S.oct=Math.min(8,S.oct+1);save();$('ov').textContent='C'+S.oct};
+}
+
+render();
+}
+</script>
+</body>
+</html>
